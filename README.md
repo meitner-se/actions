@@ -8,6 +8,7 @@ Reusable GitHub Actions for Meitner. Each subdirectory is one action; reference 
 |---|---|---|
 | Deploy Validation | [`deploy-validation/`](./deploy-validation) | Polls a deployed HTTP endpoint and verifies it reports the expected version. |
 | Private Go Module | [`private-go-module/`](./private-go-module) | Sets up SSH + `GOPRIVATE` so workflows can fetch private Go modules from `github.com/meitner-se/*`. |
+| Failure Notification | [`failure-notification/`](./failure-notification) | On CI failure: optionally creates a Linear issue (with an `@cursor` comment) and sends a Slack notification. |
 
 ## Versioning
 
@@ -54,6 +55,29 @@ Major and minor bumps are still manual — only needed for breaking input change
     code_checkout: 'true'   # optional, default 'true'
     go_setup: 'true'        # optional, default 'true'
 ```
+
+### failure-notification
+
+```yaml
+failure-notification:
+  name: Failure Notification
+  runs-on: ubuntu-24.04
+  if: ${{ failure() && github.ref_name == 'main' }}
+  needs: [quality-checks, Build, Deploy]
+  steps:
+    - uses: actions/checkout@v4
+    - uses: meitner-se/actions/failure-notification@v1
+      with:
+        slack-webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+        slack-channel: alerts-pipeline-myrepo
+        slack-username: My Bot
+        # Optional: skip Linear/Cursor entirely (Slack-only mode)
+        # linear-issue: 'false'
+        linear-api-key: ${{ secrets.LINEAR_API_KEY }}
+        linear-team-id: '4e6ba337-a5c6-4a95-9b70-53fe7b8c6a5a'
+```
+
+The caller checks out the repo so the action can read `git log` for co-authors. Set `linear-issue: 'false'` for Slack-only notifications (no Linear key needed in that mode).
 
 See each action's `action.yml` for the full input list.
 
