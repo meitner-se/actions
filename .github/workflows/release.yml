@@ -12,8 +12,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-skip:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Inspect commit subject for skip token
+        id: check
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          # Squash-merge commits inherit the PR body, so checking the full
+          # message matches any documentation mention of the skip token.
+          # Only the first line (commit subject) is authoritative.
+          subject=$(printf '%s' "$MSG" | head -n1)
+          echo "Commit subject: $subject"
+          if [[ "$subject" == *"[skip-release]"* ]]; then
+            echo "Subject contains skip token — skipping release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
   release:
-    if: ${{ !contains(github.event.head_commit.message, '[skip-release]') }}
+    needs: check-skip
+    if: needs.check-skip.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
