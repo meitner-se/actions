@@ -7,15 +7,11 @@ description: |
 
 inputs:
   slack-webhook:
-    description: Slack incoming webhook URL.
+    description: |
+      Slack incoming webhook URL. The target channel and bot identity
+      (username, icon) are determined by the Slack app configuration tied
+      to this URL — there is no per-call override.
     required: true
-  slack-channel:
-    description: Slack channel name (without the leading #).
-    required: true
-  slack-username:
-    description: Slack bot username shown on the message.
-    required: false
-    default: CI Bot
   slack-title:
     description: Slack message title.
     required: false
@@ -269,10 +265,8 @@ runs:
     - name: Slack notification
       uses: rtCamp/action-slack-notify@v2
       env:
-        SLACK_CHANNEL: ${{ inputs.slack-channel }}
         SLACK_COLOR: ${{ inputs.slack-color }}
         SLACK_TITLE: ${{ inputs.slack-title }}
-        SLACK_USERNAME: ${{ inputs.slack-username }}
         SLACK_WEBHOOK: ${{ inputs.slack-webhook }}
         SLACK_MESSAGE: |
           *Repository:* ${{ github.repository }}
