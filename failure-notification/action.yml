@@ -1,0 +1,285 @@
+name: Failure Notification
+description: |
+  Reports a CI failure to Linear (with a Cursor comment) and Slack. Designed
+  to run as a job in a workflow that uses `if: failure()` and `needs:` all
+  the jobs whose failure should trigger a notification. The caller is
+  responsible for `actions/checkout@v4` before invoking this action.
+
+inputs:
+  slack-webhook:
+    description: Slack incoming webhook URL.
+    required: true
+  slack-channel:
+    description: Slack channel name (without the leading #).
+    required: true
+  slack-username:
+    description: Slack bot username shown on the message.
+    required: false
+    default: CI Bot
+  slack-title:
+    description: Slack message title.
+    required: false
+    default: "Pipeline Failed on Main Branch :x:"
+  slack-color:
+    description: Slack message color (good, warning, danger, or hex).
+    required: false
+    default: danger
+
+  linear-issue:
+    description: |
+      Whether to create a Linear issue for the failure. Set to 'false' to
+      skip Linear/Cursor and notify only via Slack. When 'true' (default),
+      `linear-api-key` and `linear-team-id` must be provided.
+    required: false
+    default: 'true'
+  linear-api-key:
+    description: Linear API key. Required when `linear-issue` is 'true'.
+    required: false
+    default: ''
+  linear-team-id:
+    description: Linear team ID to create the issue in. Required when `linear-issue` is 'true'.
+    required: false
+    default: ''
+  cursor-comment:
+    description: |
+      Whether to add an `@cursor` mention as a comment on the created Linear
+      issue. Has no effect when `linear-issue` is 'false'.
+    required: false
+    default: 'true'
+  cursor-repository:
+    description: |
+      Repository slug for the Cursor comment context (e.g.
+      `meitner-se/publicapis`). Defaults to the calling repository.
+    required: false
+    default: ${{ github.repository }}
+
+outputs:
+  linear-issue-id:
+    description: Created Linear issue ID (empty if `linear-issue` was 'false').
+    value: ${{ steps.linear_issue.outputs.issue_id }}
+  linear-issue-identifier:
+    description: Created Linear issue identifier, e.g. `INF-1234` (empty if skipped).
+    value: ${{ steps.linear_issue.outputs.issue_identifier }}
+  linear-issue-url:
+    description: Created Linear issue URL (empty if skipped).
+    value: ${{ steps.linear_issue.outputs.issue_url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        LINEAR_ISSUE: ${{ inputs.linear-issue }}
+        LINEAR_API_KEY: ${{ inputs.linear-api-key }}
+        LINEAR_TEAM_ID: ${{ inputs.linear-team-id }}
+        CURSOR_COMMENT: ${{ inputs.cursor-comment }}
+      run: |
+        set -euo pipefail
+        if [[ "$LINEAR_ISSUE" == "true" ]]; then
+          if [[ -z "$LINEAR_API_KEY" || -z "$LINEAR_TEAM_ID" ]]; then
+            echo "::error::linear-issue is 'true' but linear-api-key or linear-team-id is empty."
+            exit 1
+          fi
+        elif [[ "$CURSOR_COMMENT" == "true" ]]; then
+          echo "::warning::cursor-comment has no effect when linear-issue is 'false'."
+        fi
+
+    - name: Extract co-authors
+      id: coauthors
+      shell: bash
+      run: |
+        set -euo pipefail
+        COAUTHORS=$(git log -1 --pretty=format:"%b" \
+          | grep -i "^Co-authored-by:" \
+          | sed 's/^Co-authored-by: //' \
+          | paste -sd ", " - || echo "")
+        echo "coauthors=$COAUTHORS" >> "$GITHUB_OUTPUT"
+
+    - name: Get failed-jobs information
+      id: failed_jobs
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.run_id }}
+      run: |
+        set -euo pipefail
+        echo "Fetching failed jobs information..."
+
+        write_multiline_output() {
+          local name="$1"
+          local value="$2"
+          local delimiter
+          delimiter="$(openssl rand -hex 16)"
+          {
+            echo "${name}<<${delimiter}"
+            printf '%s\n' "$value"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+        }
+
+        JOBS_JSON=$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/jobs")
+
+        FAILED_JOBS=$(echo "$JOBS_JSON" | jq -r '.jobs[] | select(.conclusion == "failure") | "- **\(.name)**: \(.conclusion) ([View logs](\(.html_url)))"')
+        if [ -z "$FAILED_JOBS" ]; then
+          FAILED_JOBS="- No specific job failures found (workflow may have been cancelled)"
+        fi
+
+        FAILED_JOB_IDS=$(echo "$JOBS_JSON" | jq -r '.jobs[] | select(.conclusion == "failure") | .id')
+
+        FAILURE_DETAILS=""
+        for JOB_ID in $FAILED_JOB_IDS; do
+          JOB_NAME=$(echo "$JOBS_JSON" | jq -r ".jobs[] | select(.id == $JOB_ID) | .name")
+          echo "Fetching logs for job: $JOB_NAME (ID: $JOB_ID)"
+
+          FAILED_STEPS=$(echo "$JOBS_JSON" | jq -r --argjson job_id "$JOB_ID" '.jobs[] | select(.id == $job_id) | [.steps[] | select(.conclusion == "failure") | .name] | join(", ")')
+
+          JOB_LOGS=$(gh api "repos/${REPO}/actions/jobs/$JOB_ID/logs" 2>/dev/null | tail -50 || echo "Could not fetch logs")
+
+          if [ ${#JOB_LOGS} -gt 2000 ]; then
+            JOB_LOGS="${JOB_LOGS:0:2000}... (truncated)"
+          fi
+
+          FAILURE_DETAILS="${FAILURE_DETAILS}
+
+        ### ${JOB_NAME}
+
+        **Failed Steps:** ${FAILED_STEPS:-Unknown}
+
+        **Logs (last 50 lines):**
+        \`\`\`
+        ${JOB_LOGS}
+        \`\`\`"
+        done
+
+        write_multiline_output "failed_jobs" "$FAILED_JOBS"
+        write_multiline_output "failure_details" "$FAILURE_DETAILS"
+
+    - name: Create Linear issue
+      id: linear_issue
+      if: ${{ inputs.linear-issue == 'true' }}
+      shell: bash
+      env:
+        LINEAR_API_KEY: ${{ inputs.linear-api-key }}
+        LINEAR_TEAM_ID: ${{ inputs.linear-team-id }}
+        FAILED_JOBS: ${{ steps.failed_jobs.outputs.failed_jobs }}
+        FAILURE_DETAILS: ${{ steps.failed_jobs.outputs.failure_details }}
+        REPO: ${{ github.repository }}
+        BRANCH: ${{ github.ref_name }}
+        COMMIT_SHA: ${{ github.sha }}
+        ACTOR: ${{ github.actor }}
+        WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        set -euo pipefail
+        echo "::add-mask::$LINEAR_API_KEY"
+        SHORT_SHA="${COMMIT_SHA:0:7}"
+        TITLE="[CI Failure] Pipeline failed on main branch - ${REPO} (${SHORT_SHA})"
+
+        DESCRIPTION=$(cat <<DESCRIPTION_EOF
+        ## Pipeline Failure Report
+
+        **Repository:** ${REPO}
+        **Branch:** ${BRANCH}
+        **Commit:** \`${COMMIT_SHA}\`
+        **Triggered by:** ${ACTOR}
+        **Workflow Run:** ${WORKFLOW_URL}
+
+        ## Failed Jobs
+
+        ${FAILED_JOBS}
+
+        ## Failure Details
+        ${FAILURE_DETAILS}
+        DESCRIPTION_EOF
+        )
+
+        ESCAPED_DESCRIPTION=$(echo "$DESCRIPTION" | jq -Rs .)
+        ESCAPED_TITLE=$(echo "$TITLE" | jq -Rs .)
+
+        RESPONSE=$(curl -s -X POST \
+          -H "Content-Type: application/json" \
+          -H "Authorization: $LINEAR_API_KEY" \
+          --data "{
+            \"query\": \"mutation IssueCreate(\$input: IssueCreateInput!) { issueCreate(input: \$input) { success issue { id identifier url } } }\",
+            \"variables\": {
+              \"input\": {
+                \"teamId\": \"$LINEAR_TEAM_ID\",
+                \"title\": $ESCAPED_TITLE,
+                \"description\": $ESCAPED_DESCRIPTION
+              }
+            }
+          }" \
+          https://api.linear.app/graphql)
+
+        ISSUE_ID=$(echo "$RESPONSE" | jq -r '.data.issueCreate.issue.id // empty')
+        ISSUE_IDENTIFIER=$(echo "$RESPONSE" | jq -r '.data.issueCreate.issue.identifier // empty')
+        ISSUE_URL=$(echo "$RESPONSE" | jq -r '.data.issueCreate.issue.url // empty')
+        SUCCESS=$(echo "$RESPONSE" | jq -r '.data.issueCreate.success // false')
+
+        if [ "$SUCCESS" != "true" ] || [ -z "$ISSUE_ID" ]; then
+          REDACTED_RESPONSE="${RESPONSE//$LINEAR_API_KEY/[REDACTED]}"
+          echo "::error::Failed to create Linear issue. Response: $REDACTED_RESPONSE"
+          exit 1
+        fi
+
+        echo "Successfully created Linear issue: $ISSUE_IDENTIFIER"
+        {
+          echo "issue_id=$ISSUE_ID"
+          echo "issue_identifier=$ISSUE_IDENTIFIER"
+          echo "issue_url=$ISSUE_URL"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Add Cursor comment to Linear issue
+      if: ${{ inputs.linear-issue == 'true' && inputs.cursor-comment == 'true' && steps.linear_issue.outputs.issue_id != '' }}
+      shell: bash
+      env:
+        LINEAR_API_KEY: ${{ inputs.linear-api-key }}
+        ISSUE_ID: ${{ steps.linear_issue.outputs.issue_id }}
+        ISSUE_IDENTIFIER: ${{ steps.linear_issue.outputs.issue_identifier }}
+        CURSOR_REPO: ${{ inputs.cursor-repository }}
+      run: |
+        set -euo pipefail
+        echo "::add-mask::$LINEAR_API_KEY"
+        COMMENT_BODY="@cursor can you take a look at this? [repo=${CURSOR_REPO}]"
+        ESCAPED_COMMENT=$(echo "$COMMENT_BODY" | jq -Rs .)
+
+        RESPONSE=$(curl -s -X POST \
+          -H "Content-Type: application/json" \
+          -H "Authorization: $LINEAR_API_KEY" \
+          --data "{
+            \"query\": \"mutation CommentCreate(\$input: CommentCreateInput!) { commentCreate(input: \$input) { success comment { id } } }\",
+            \"variables\": {
+              \"input\": {
+                \"issueId\": \"$ISSUE_ID\",
+                \"body\": $ESCAPED_COMMENT
+              }
+            }
+          }" \
+          https://api.linear.app/graphql)
+
+        SUCCESS=$(echo "$RESPONSE" | jq -r '.data.commentCreate.success // false')
+        if [ "$SUCCESS" != "true" ]; then
+          REDACTED_RESPONSE="${RESPONSE//$LINEAR_API_KEY/[REDACTED]}"
+          echo "::warning::Failed to add comment to Linear issue. Response: $REDACTED_RESPONSE"
+        else
+          echo "Successfully added comment to Linear issue $ISSUE_IDENTIFIER"
+        fi
+
+    - name: Slack notification
+      uses: rtCamp/action-slack-notify@v2
+      env:
+        SLACK_CHANNEL: ${{ inputs.slack-channel }}
+        SLACK_COLOR: ${{ inputs.slack-color }}
+        SLACK_TITLE: ${{ inputs.slack-title }}
+        SLACK_USERNAME: ${{ inputs.slack-username }}
+        SLACK_WEBHOOK: ${{ inputs.slack-webhook }}
+        SLACK_MESSAGE: |
+          *Repository:* ${{ github.repository }}
+          *Branch:* ${{ github.ref_name }}
+          *Commit:* `${{ github.sha }}`
+          *Trigger:* ${{ github.event_name }}
+          *Triggered by:* ${{ github.actor }}
+          ${{ steps.coauthors.outputs.coauthors && format('*Co-authors:* {0}', steps.coauthors.outputs.coauthors) || '' }}
+          *Workflow run:* ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ${{ steps.linear_issue.outputs.issue_url && format('*Linear Issue:* {0}', steps.linear_issue.outputs.issue_url) || '' }}
