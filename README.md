@@ -23,7 +23,7 @@ Consumers should:
 - Pin to the moving major tag (`@v1`) to pick up patches automatically.
 - Pin to an immutable tag (`@v1.0.5`) or a full commit SHA when you need byte-exact reproducibility.
 
-To skip the auto-release for a commit (e.g. a doc-only change that doesn't need its own version), include `[skip-release]` in the commit message.
+To skip the auto-release for a commit (e.g. a doc-only change that doesn't need its own version), include `[skip-release]` **in the commit subject** (first line). Only the subject is checked — mentions in the PR body are ignored, so explanatory text or test-plan checklists never accidentally suppress a release.
 
 Major and minor bumps are still manual — only needed for breaking input changes or substantive new behavior. Tag manually with `git tag -a v2.0.0 ...` and force-update `v2` (or whichever moving tag).
 
