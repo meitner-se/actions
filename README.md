@@ -55,3 +55,27 @@ See each action's `action.yml` for the full input list.
 ## Migrating from the old per-action repos
 
 Both `meitner-se/gh-action-deploy-validation` and `meitner-se/gh-action-private-go-module` are archived. Replace any reference of the form `meitner-se/gh-action-<name>@<ref>` with `meitner-se/actions/<name>@v1`.
+
+## Repo settings (must stay enabled)
+
+This is an **INTERNAL** repo, so other `meitner-se` repos cannot use the actions defined here unless org-wide Actions access is explicitly enabled. If you see this error in a consumer workflow:
+
+```
+Error: Unable to resolve actions. Cannot access repositories 'meitner-se/actions'.
+Enable access using Settings in the Action repository.
+```
+
+…it means the access setting got reset. Restore it with:
+
+```bash
+gh api repos/meitner-se/actions/actions/permissions/access -X PUT -F access_level=organization
+```
+
+Verify with:
+
+```bash
+gh api repos/meitner-se/actions/actions/permissions/access
+# expected: {"access_level":"organization"}
+```
+
+In the GitHub UI this lives under `Settings → Actions → General → Access` of this repo. Do not change it to `none` or `enterprise` without coordinating with consumers.
