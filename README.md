@@ -11,9 +11,21 @@ Reusable GitHub Actions for Meitner. Each subdirectory is one action; reference 
 
 ## Versioning
 
+Versioning is automated. Every push to `main` triggers `.github/workflows/release.yml`, which:
+
+1. Bumps the patch component of the latest `vX.Y.Z` tag.
+2. Pushes the new immutable tag (e.g. `v1.0.5`).
+3. Force-updates the major tag (`v1`) to point at the new commit.
+4. Publishes a GitHub Release with auto-generated notes.
+
+Consumers should:
+
 - Pin to the moving major tag (`@v1`) to pick up patches automatically.
-- Pin to an immutable tag (`@v1.0.0`) or a full commit SHA when you need byte-exact reproducibility.
-- The `v1` tag is force-updated on each release within `v1.x.y`.
+- Pin to an immutable tag (`@v1.0.5`) or a full commit SHA when you need byte-exact reproducibility.
+
+To skip the auto-release for a commit (e.g. a doc-only change that doesn't need its own version), include `[skip-release]` in the commit message.
+
+Major and minor bumps are still manual — only needed for breaking input changes or substantive new behavior. Tag manually with `git tag -a v2.0.0 ...` and force-update `v2` (or whichever moving tag).
 
 ## Usage
 
@@ -50,7 +62,7 @@ See each action's `action.yml` for the full input list.
 1. Create a new top-level directory: `mkdir <name>`.
 2. Add an `action.yml` (composite, JS, or Docker action — all are supported).
 3. Update the table in this README.
-4. Open a PR. After merge, bump tags: a new minor `v1.x.0` plus force-updating `v1`.
+4. Open a PR. On merge, the release workflow auto-bumps the patch version and updates `v1`.
 
 ## Migrating from the old per-action repos
 
