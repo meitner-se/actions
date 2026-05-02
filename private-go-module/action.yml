@@ -1,0 +1,68 @@
+name: "Private Go Module Access"
+description: "Sets up private Go module access"
+inputs:
+  repository:
+    description: "Name of the repository to access private go modules from, for example 'github.com/meitner-se/*'"
+    required: true
+  repository_ssh_key_b64:
+    description: "Base64 encoded SSH key for private go module access"
+    required: true
+  code_checkout:
+    description: "Whether to checkout the code"
+    required: false
+    default: "true"
+  go_setup:
+    description: "Whether to setup Go"
+    required: false
+    default: "true"
+  go_version_file:
+    description: "File to use to determine the Go version to use"
+    required: true
+  go_cache:
+    description: "Whether to cache the Go module"
+    required: true
+  go_cache_dependency_path:
+    description: "Path to the file to use to determine the Go module to cache"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Checkout Code
+      if: inputs.code_checkout == 'true'
+      uses: actions/checkout@v4
+
+    - name: Setup Go
+      if: inputs.go_setup == 'true'
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: ${{ inputs.go_version_file }}
+        cache: ${{ inputs.go_cache }}
+        cache-dependency-path: ${{ inputs.go_cache_dependency_path }}
+
+    - name: Setup Private Go Module Access
+      shell: bash
+      run: |
+          # 1) Create ssh directory if it doesn't exist
+          mkdir -p ~/.ssh
+
+          # 2) Start agent
+          eval "$(ssh-agent -s)"
+
+          # 3) Restore private key (strip any CRLF just in case) and add to agent
+          echo "${{ inputs.repository_ssh_key_b64 }}" | base64 -d | tr -d '\r' > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-add ~/.ssh/id_ed25519
+
+          # 4) Trust GitHub host
+          ssh-keyscan github.com >> ~/.ssh/known_hosts
+
+          # 5) Force HTTPS→SSH rewrites so Go uses SSH under the hood
+          git config --global url."git@github.com:".insteadOf "https://github.com/"
+          git config --global url."ssh://git@github.com/".insteadOf "https://github.com/"
+
+          # 6) Tell Go your org is private (skip proxy/sumdb)
+          go env -w GOPRIVATE="${{ inputs.repository }}"
+
+          # 7) Persist the socket path for later steps
+          echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" >> "$GITHUB_ENV"

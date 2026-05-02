@@ -1,0 +1,26 @@
+name: Deploy Validation
+
+description: Validates that the deployment is successful for the given version
+
+inputs:
+  version:
+    description: Version to validate
+    required: true
+  version_key:
+    description: Name of the key in the response body to use when getting the version
+    required: true
+  url:
+    description: URL to validate
+    required: true
+  retries:
+    description: Number of retries
+    required: false
+    default: '3'
+  wait_time:
+    description: Wait time in seconds before retrying
+    required: false
+    default: '1.5'
+
+runs:
+  using: 'docker'
+  image: 'Dockerfile'
