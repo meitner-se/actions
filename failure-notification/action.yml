@@ -176,12 +176,12 @@ runs:
         SHORT_SHA="${COMMIT_SHA:0:7}"
         TITLE="[CI Failure] Pipeline failed on main branch - ${REPO} (${SHORT_SHA})"
 
-        DESCRIPTION=$(cat <<'DESCRIPTION_EOF'
+        DESCRIPTION=$(cat <<DESCRIPTION_EOF
         ## Pipeline Failure Report
 
         **Repository:** ${REPO}
         **Branch:** ${BRANCH}
-        **Commit:** `${COMMIT_SHA}`
+        **Commit:** \`${COMMIT_SHA}\`
         **Triggered by:** ${ACTOR}
         **Workflow Run:** ${WORKFLOW_URL}
 
@@ -193,8 +193,6 @@ runs:
         ${FAILURE_DETAILS}
         DESCRIPTION_EOF
         )
-
-        DESCRIPTION=$(printf '%s' "$DESCRIPTION" | envsubst '${REPO} ${BRANCH} ${COMMIT_SHA} ${ACTOR} ${WORKFLOW_URL} ${FAILED_JOBS} ${FAILURE_DETAILS}')
 
         ESCAPED_DESCRIPTION=$(echo "$DESCRIPTION" | jq -Rs .)
         ESCAPED_TITLE=$(echo "$TITLE" | jq -Rs .)
