@@ -69,13 +69,13 @@ failure-notification:
     - uses: meitner-se/actions/failure-notification@v1
       with:
         slack-webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
-        slack-channel: alerts-pipeline-myrepo
-        slack-username: My Bot
         # Optional: skip Linear/Cursor entirely (Slack-only mode)
         # linear-issue: 'false'
         linear-api-key: ${{ secrets.LINEAR_API_KEY }}
         linear-team-id: '4e6ba337-a5c6-4a95-9b70-53fe7b8c6a5a'
 ```
+
+The target Slack channel and bot identity (username, icon) are determined by the Slack app configuration tied to the webhook URL — they are not per-call inputs.
 
 The caller checks out the repo so the action can read `git log` for co-authors. Set `linear-issue: 'false'` for Slack-only notifications (no Linear key needed in that mode).
 
