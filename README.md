@@ -9,6 +9,7 @@ Reusable GitHub Actions for Meitner. Each subdirectory is one action; reference 
 | Deploy Validation | [`deploy-validation/`](./deploy-validation) | Polls a deployed HTTP endpoint and verifies it reports the expected version. |
 | Private Go Module | [`private-go-module/`](./private-go-module) | Sets up SSH + `GOPRIVATE` so workflows can fetch private Go modules from `github.com/meitner-se/*`. |
 | Failure Notification | [`failure-notification/`](./failure-notification) | On CI failure: optionally creates a Linear issue (with an `@cursor` comment) and sends a Slack notification. |
+| Workflow Secrets Check | [`workflow-secrets-check/`](./workflow-secrets-check) | Audits `${{ secrets.X }}` references in `.github/workflows/` against secrets defined in the repo and the org; fails on undefined references. |
 
 ## Versioning
 
@@ -78,6 +79,20 @@ failure-notification:
 The target Slack channel and bot identity (username, icon) are determined by the Slack app configuration tied to the webhook URL — they are not per-call inputs.
 
 The caller checks out the repo so the action can read `git log` for co-authors. Set `linear-issue: 'false'` for Slack-only notifications (no Linear key needed in that mode).
+
+### workflow-secrets-check
+
+```yaml
+workflow-secrets-check:
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v4
+    - uses: meitner-se/actions/workflow-secrets-check@v1
+      with:
+        github-token: ${{ secrets.ORG_GITHUB_TOKEN }}
+```
+
+The token must have `Repository secrets: Read` and `Organization secrets: Read` — the default `GITHUB_TOKEN` cannot list org secrets. Reusable-workflow secret parameters declared under `on.workflow_call.secrets` are skipped automatically.
 
 See each action's `action.yml` for the full input list.
 
