@@ -1,16 +1,17 @@
 name: Workflow Secrets Check
 description: |
-  Audits every `${{ secrets.X }}` reference in the calling repository's
-  `.github/workflows/` against the secret names actually defined in the
-  repo and the org. Fails the job (with `::error file=…,line=…`
-  annotations) when a referenced secret does not exist in either place.
+  Audits every secrets.X reference in the calling repository's
+  .github/workflows/ against the secret names actually defined in the
+  repo and the org. Fails the job (with annotations pointing at the
+  offending file and line) when a referenced secret does not exist in
+  either place.
 
-  Reusable-workflow secret *parameters* (declared under
-  `on.workflow_call.secrets`) are not real GitHub secrets, so references
+  Reusable-workflow secret parameters (declared under
+  on.workflow_call.secrets) are not real GitHub secrets, so references
   to them inside their declaring file are skipped.
 
-  The caller is responsible for `actions/checkout@v4` before invoking
-  this action.
+  The caller is responsible for actions/checkout before invoking this
+  action.
 
 inputs:
   github-token:
