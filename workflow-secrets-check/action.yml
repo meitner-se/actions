@@ -1,0 +1,37 @@
+name: Workflow Secrets Check
+description: |
+  Audits every `${{ secrets.X }}` reference in the calling repository's
+  `.github/workflows/` against the secret names actually defined in the
+  repo and the org. Fails the job (with `::error file=…,line=…`
+  annotations) when a referenced secret does not exist in either place.
+
+  Reusable-workflow secret *parameters* (declared under
+  `on.workflow_call.secrets`) are not real GitHub secrets, so references
+  to them inside their declaring file are skipped.
+
+  The caller is responsible for `actions/checkout@v4` before invoking
+  this action.
+
+inputs:
+  github-token:
+    description: |
+      Token used to list defined secrets via the GitHub API. Must have
+      `Repository secrets: Read` and `Organization secrets: Read`.
+      The default `GITHUB_TOKEN` cannot read org secrets, so a PAT or
+      GitHub App token is required.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - shell: bash
+      run: pip install pyyaml
+
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: python "${{ github.action_path }}/audit.py"
