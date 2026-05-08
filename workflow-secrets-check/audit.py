@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import os, re, subprocess, sys, pathlib, yaml
 
-SECRET_REF = re.compile(r"\$\{\{\s*secrets\.([A-Z_][A-Z0-9_]*)\s*\}\}")
+SECRET_REF = re.compile(r"\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 
 
 def local_params(doc):
@@ -14,9 +14,9 @@ def find_referenced(workflows_dir):
     referenced = {}
     for path in sorted(pathlib.Path(workflows_dir).glob("*.y*ml")):
         text = path.read_text()
-        local = local_params(yaml.safe_load(text) or {})
+        local = {p.upper() for p in local_params(yaml.safe_load(text) or {})}
         for m in SECRET_REF.finditer(text):
-            name = m.group(1)
+            name = m.group(1).upper()
             if name == "GITHUB_TOKEN" or name in local:
                 continue
             line = text.count("\n", 0, m.start()) + 1
@@ -27,7 +27,7 @@ def find_referenced(workflows_dir):
 def gh_secrets(api_path):
     out = subprocess.check_output(
         ["gh", "api", "--paginate", api_path, "-q", ".secrets[].name"], text=True)
-    return set(out.split())
+    return {name.upper() for name in out.split()}
 
 
 def main():

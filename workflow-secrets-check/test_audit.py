@@ -165,9 +165,9 @@ class FindReferencedTest(unittest.TestCase):
             write(d, "notes.md", "# ${{ secrets.NOT_A_REF }}")
             self.assertEqual(find_referenced(d), {})
 
-    def test_lowercase_secret_name_is_not_matched(self):
-        # Convention is uppercase; lowercase names won't be caught. Documenting
-        # current behavior — change the regex if you want lowercase too.
+    def test_lowercase_secret_name_is_matched(self):
+        # GitHub treats secret names case-insensitively, so references with any
+        # case must be picked up and normalized to upper for comparison.
         with tempfile.TemporaryDirectory() as d:
             write(d, "wf.yaml", """
                 on: push
@@ -175,7 +175,24 @@ class FindReferencedTest(unittest.TestCase):
                   j:
                     runs-on: ubuntu-latest
                     steps:
-                      - run: echo ${{ secrets.lowercase_token }}
+                      - run: echo ${{ secrets.some_RANDOM }}
+            """)
+            refs = find_referenced(d)
+            self.assertIn("SOME_RANDOM", refs)
+
+    def test_mixed_case_local_param_is_skipped(self):
+        # Reusable-workflow params should be skipped regardless of case.
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "wf.yaml", """
+                on:
+                  workflow_call:
+                    secrets:
+                      My_Param: {required: true}
+                jobs:
+                  j:
+                    runs-on: ubuntu-latest
+                    steps:
+                      - run: echo ${{ secrets.MY_PARAM }}
             """)
             self.assertEqual(find_referenced(d), {})
 
