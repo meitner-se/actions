@@ -3,7 +3,7 @@ description: |
   Reports a CI failure to Linear (with a Cursor comment) and Slack. Designed
   to run as a job in a workflow that uses `if: failure()` and `needs:` all
   the jobs whose failure should trigger a notification. The caller is
-  responsible for `actions/checkout@v4` before invoking this action.
+  responsible for `actions/checkout@v5` before invoking this action.
 
 inputs:
   slack-webhook:
