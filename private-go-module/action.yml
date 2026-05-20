@@ -30,11 +30,11 @@ runs:
   steps:
     - name: Checkout Code
       if: inputs.code_checkout == 'true'
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
 
     - name: Setup Go
       if: inputs.go_setup == 'true'
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@v6
       with:
         go-version-file: ${{ inputs.go_version_file }}
         cache: ${{ inputs.go_cache }}

@@ -66,7 +66,7 @@ failure-notification:
   if: ${{ failure() && github.ref_name == 'main' }}
   needs: [quality-checks, Build, Deploy]
   steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - uses: meitner-se/actions/failure-notification@v1
       with:
         slack-webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -86,7 +86,7 @@ The caller checks out the repo so the action can read `git log` for co-authors. 
 workflow-secrets-check:
   runs-on: ubuntu-latest
   steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - uses: meitner-se/actions/workflow-secrets-check@v1
       with:
         github-token: ${{ secrets.ORG_GITHUB_TOKEN }}
