@@ -1,6 +1,6 @@
 name: Failure Notification
 description: |
-  Reports a CI failure to Linear (with a Cursor comment) and Slack. Designed
+  Reports a CI failure to Linear (with an `@build` comment) and Slack. Designed
   to run as a job in a workflow that uses `if: failure()` and `needs:` all
   the jobs whose failure should trigger a notification. The caller is
   responsible for `actions/checkout@v5` before invoking this action.
@@ -24,7 +24,7 @@ inputs:
   linear-issue:
     description: |
       Whether to create a Linear issue for the failure. Set to 'false' to
-      skip Linear/Cursor and notify only via Slack. When 'true' (default),
+      skip Linear/Build and notify only via Slack. When 'true' (default),
       `linear-api-key` and `linear-team-id` must be provided.
     required: false
     default: 'true'
@@ -36,18 +36,31 @@ inputs:
     description: Linear team ID to create the issue in. Required when `linear-issue` is 'true'.
     required: false
     default: ''
-  cursor-comment:
+  build-comment:
     description: |
-      Whether to add an `@cursor` mention as a comment on the created Linear
-      issue. Has no effect when `linear-issue` is 'false'.
+      Whether to add an `@build` mention as a comment on the created Linear
+      issue, delegating the investigation to Build. Has no effect when
+      `linear-issue` is 'false'.
     required: false
     default: 'true'
-  cursor-repository:
+  build-repository:
     description: |
-      Repository slug for the Cursor comment context (e.g.
+      Repository slug for the Build comment context (e.g.
       `meitner-se/publicapis`). Defaults to the calling repository.
     required: false
-    default: ${{ github.repository }}
+    default: ''
+  cursor-comment:
+    description: |
+      DEPRECATED: use `build-comment`. When set, it overrides `build-comment`.
+      Kept so existing callers do not break.
+    required: false
+    default: ''
+  cursor-repository:
+    description: |
+      DEPRECATED: use `build-repository`. Used only when `build-repository`
+      is empty. Kept so existing callers do not break.
+    required: false
+    default: ''
 
 outputs:
   linear-issue-id:
@@ -64,22 +77,33 @@ runs:
   using: composite
   steps:
     - name: Validate inputs
+      id: validate
       shell: bash
       env:
         LINEAR_ISSUE: ${{ inputs.linear-issue }}
         LINEAR_API_KEY: ${{ inputs.linear-api-key }}
         LINEAR_TEAM_ID: ${{ inputs.linear-team-id }}
+        BUILD_COMMENT: ${{ inputs.build-comment }}
         CURSOR_COMMENT: ${{ inputs.cursor-comment }}
+        CURSOR_REPOSITORY: ${{ inputs.cursor-repository }}
       run: |
         set -euo pipefail
+        if [[ -n "$CURSOR_COMMENT" ]]; then
+          echo "::warning::cursor-comment is deprecated; use build-comment instead."
+          BUILD_COMMENT="$CURSOR_COMMENT"
+        fi
+        if [[ -n "$CURSOR_REPOSITORY" ]]; then
+          echo "::warning::cursor-repository is deprecated; use build-repository instead."
+        fi
         if [[ "$LINEAR_ISSUE" == "true" ]]; then
           if [[ -z "$LINEAR_API_KEY" || -z "$LINEAR_TEAM_ID" ]]; then
             echo "::error::linear-issue is 'true' but linear-api-key or linear-team-id is empty."
             exit 1
           fi
-        elif [[ "$CURSOR_COMMENT" == "true" ]]; then
-          echo "::warning::cursor-comment has no effect when linear-issue is 'false'."
+        elif [[ "$BUILD_COMMENT" == "true" ]]; then
+          echo "::warning::build-comment has no effect when linear-issue is 'false'."
         fi
+        echo "build_comment=$BUILD_COMMENT" >> "$GITHUB_OUTPUT"
 
     - name: Extract co-authors
       id: coauthors
@@ -226,18 +250,27 @@ runs:
           echo "issue_url=$ISSUE_URL"
         } >> "$GITHUB_OUTPUT"
 
-    - name: Add Cursor comment to Linear issue
-      if: ${{ inputs.linear-issue == 'true' && inputs.cursor-comment == 'true' && steps.linear_issue.outputs.issue_id != '' }}
+    - name: Add Build comment to Linear issue
+      if: ${{ inputs.linear-issue == 'true' && steps.validate.outputs.build_comment == 'true' && steps.linear_issue.outputs.issue_id != '' }}
       shell: bash
       env:
         LINEAR_API_KEY: ${{ inputs.linear-api-key }}
         ISSUE_ID: ${{ steps.linear_issue.outputs.issue_id }}
         ISSUE_IDENTIFIER: ${{ steps.linear_issue.outputs.issue_identifier }}
-        CURSOR_REPO: ${{ inputs.cursor-repository }}
+        BUILD_REPO: ${{ inputs.build-repository || inputs.cursor-repository || github.repository }}
       run: |
         set -euo pipefail
         echo "::add-mask::$LINEAR_API_KEY"
-        COMMENT_BODY="@cursor can you take a look at this? [repo=${CURSOR_REPO}]"
+        # Mirrors Otto's BuildDelegationBody so Otto recognises this as a
+        # Build delegation and Build follows the same PR/branch conventions.
+        COMMENT_BODY=$(cat <<COMMENT_EOF
+        @build can you take a look at this? [repo=${BUILD_REPO}]
+
+        PR title requirement: the PR title MUST end with \` (${ISSUE_IDENTIFIER})\` -- a leading space, then the issue ID in parentheses. Do not omit this.
+
+        Branch name requirement: the branch name MUST start with \`feature/\` (new functionality), \`fix/\` (bug fixes) or \`chore/\` (maintenance, refactoring, tooling, dependencies). Never use \`cursor/\` or any other prefix -- Otto labels and titles PRs from the prefix.
+        COMMENT_EOF
+        )
         ESCAPED_COMMENT=$(echo "$COMMENT_BODY" | jq -Rs .)
 
         RESPONSE=$(curl -s -X POST \
